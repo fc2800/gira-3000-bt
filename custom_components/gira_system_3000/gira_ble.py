@@ -48,6 +48,7 @@ from .const import (
     THERMO_CURRENT_TEMP_PREFIX,
     THERMO_TARGET_TEMP_PREFIX,
     THERMO_TEMPERATURE_LENGTH_BYTES,
+    THERMO_HEATING_ACTIVE_PREFIX,
     THERMO_BOOST_TIMER_PREFIX,
     THERMO_BOOST_ACTIVE_PREFIX,
     THERMO_BOOST_DURATION_SECONDS,
@@ -67,16 +68,21 @@ from .const import (
     SENSOR_LUX_B,
 )
 
-def _thermo_decode_temp_u16(raw: int) -> float:
-    """Decode Gira thermostat temperature from u16.
+def _thermo_decode_temp_u16(raw: int) -> float | None:
+    """Decode sensor/thermostat temperature using KNX DPT 9.
 
-    Read rules (per your reverse engineering):
-    - temp <= 21.0°C : raw / 100
-    - temp > 21.0°C  : 21 + (raw - 3100)/ 50 Skala ändert sich und zur Erkennung wird +10° gerechnet
+    Bit 15: sign; bits 14..11: exponent; bits 10..0: mantissa.
+    SENSOR_TEMP_DIVISOR must remain 100.0. 0x7FFF means invalid data.
     """
-    if raw <= 2100:
-        return raw / 100.0
-    return 21 + (raw - 3100) / 50.0
+    if raw == 0x7FFF:
+        return None
+
+    temp = float(raw & 0x07FF)
+    if raw & 0x8000:
+        temp -= 0x0800
+
+    temp = temp * (1 << ((raw >> 11) & 0x0F)) / SENSOR_TEMP_DIVISOR
+    return temp
 
 
 def _parse_thermostat_data(payload: bytes) -> dict[str, Any]:
@@ -90,6 +96,12 @@ def _parse_thermostat_data(payload: bytes) -> dict[str, Any]:
         if idx != -1 and len(payload) >= idx + len(prefix) + 2:
             raw = int.from_bytes(payload[idx + len(prefix):idx + len(prefix) + 2], "big")
             data[key] = _thermo_decode_temp_u16(raw)
+
+    idx = payload.find(THERMO_HEATING_ACTIVE_PREFIX)
+    if idx != -1 and len(payload) > idx + len(THERMO_HEATING_ACTIVE_PREFIX):
+        active = payload[idx + len(THERMO_HEATING_ACTIVE_PREFIX)]
+        if active in (0, 1):
+            data["heating_active"] = bool(active)
 
     idx = payload.find(THERMO_BOOST_TIMER_PREFIX)
     if idx != -1 and len(payload) >= idx + len(THERMO_BOOST_TIMER_PREFIX) + 2:
@@ -150,6 +162,7 @@ class GiraPassiveBluetoothDataUpdateCoordinator(PassiveBluetoothDataUpdateCoordi
         """Handle the device going unavailable."""
         LOGGER.debug("Handle unavailable for %s (%s)", self._device_name, self.address)
         self.last_update_success = False
+        self.data.pop("heating_active", None)
         self.async_update_listeners()
 
     def _async_handle_bluetooth_event(
@@ -191,6 +204,7 @@ class GiraPassiveBluetoothDataUpdateCoordinator(PassiveBluetoothDataUpdateCoordi
         # THERMOSTAT
         # ---------------------------
         if self._device_type == "thermostat":
+            LOGGER.debug("Thermostat advertisement data from %s: %s", self._device_name, bytes(manufacturer_data).hex())
             return self.async_handle_thermostat_data(bytes(manufacturer_data))
 
         # ---------------------------
@@ -215,11 +229,7 @@ class GiraPassiveBluetoothDataUpdateCoordinator(PassiveBluetoothDataUpdateCoordi
             data: dict[str, Any] = dict(getattr(self, "data", {}) or {})
 
             if cmd == SENSOR_CMD_TEMPERATURE:
-                # Signed temperature conversion
-                if raw > SENSOR_TEMP_NEG_BASE:
-                    data["sensor_temperature"] = (SENSOR_TEMP_NEG_BASE - raw) / SENSOR_TEMP_NEG_BASE_DIVISOR / SENSOR_TEMP_DIVISOR
-                else:
-                    data["sensor_temperature"] = _thermo_decode_temp_u16(raw)
+                data["sensor_temperature"] = _thermo_decode_temp_u16(raw)
 
             else:
                 # Log lux conversion
@@ -231,8 +241,12 @@ class GiraPassiveBluetoothDataUpdateCoordinator(PassiveBluetoothDataUpdateCoordi
             self.async_update_listeners()
             return data
 
-    def async_handle_thermostat_data(self, payload: bytes) -> Optional[dict]:
-        """Merge device feedback without replaying old timer observations."""
+    def async_handle_thermostat_data(self, payload: bytes | None) -> Optional[dict]:
+        """Merge feedback; None invalidates heating activity after disconnect."""
+        if payload is None:
+            self.data.pop("heating_active", None)
+            self.async_update_listeners()
+            return self.data
         parsed = _parse_thermostat_data(payload)
         if not parsed:
             return None
@@ -301,8 +315,9 @@ class GiraBLEClient:
         
         self._client: BleakClient | None = None
         self._is_connecting = asyncio.Lock()
-        self._thermostat_listeners: set[Callable[[bytes], Any]] = set()
+        self._thermostat_listeners: set[Callable[[bytes | None], Any]] = set()
         self._notify_client: BleakClient | None = None
+        self._manual_connection = False
 
         self._idle_disconnect_handle = None
         self._idle_disconnect_s = 15.0      # seconds to keep connection open
@@ -310,17 +325,27 @@ class GiraBLEClient:
     
         LOGGER.debug("GiraBLEClient initialized for %s (%s)", name, address)
 
-    def async_add_thermostat_listener(self, listener: Callable[[bytes], Any]) -> Callable[[], None]:
-        """Opt thermostat entities into feedback; covers do not subscribe."""
+    def async_add_thermostat_listener(self, listener: Callable[[bytes | None], Any]) -> Callable[[], None]:
+        """Subscribe to frames and None on disconnect; covers do not subscribe."""
         self._thermostat_listeners.add(listener)
         return lambda: self._thermostat_listeners.discard(listener)
+
+    def _handle_disconnect(self, client: BleakClient) -> None:
+        if self._client is not client:
+            return
+        self._manual_connection = False
+        self._notify_client = None
+        if self._thermostat_listeners:
+            LOGGER.debug("Thermostat feedback disconnected from %s; heating activity unknown", self.name)
+            for listener in tuple(self._thermostat_listeners):
+                listener(None)
 
     async def _ensure_thermostat_notifications(self, client: BleakClient) -> None:
         if not self._thermostat_listeners or self._notify_client is client:
             return
 
         def _notification(_sender: Any, data: bytearray) -> None:
-            if self._client is not client:
+            if self._client is not client or not client.is_connected:
                 return
             LOGGER.debug("Thermostat notification from %s: %s", self.name, data.hex())
             for listener in tuple(self._thermostat_listeners):
@@ -350,6 +375,8 @@ class GiraBLEClient:
 
     def _schedule_idle_disconnect(self) -> None:
         self._cancel_idle_disconnect()
+        if self._manual_connection:
+            return
 
         def _cb() -> None:
             self.hass.async_create_task(self._disconnect_now())
@@ -358,31 +385,45 @@ class GiraBLEClient:
 
     async def _disconnect_now(self) -> None:
         async with self._is_connecting:
+            self._manual_connection = False
             self._cancel_idle_disconnect()
-            if self._client and self._client.is_connected:
+            client = self._client
+            if client is not None:
                 try:
-                    await self._client.disconnect()
+                    if client.is_connected:
+                        await client.disconnect()
                 finally:
+                    self._handle_disconnect(client)
                     self._client = None
                     self._notify_client = None
+
+    @property
+    def connected(self) -> bool:
+        return bool(self._client and self._client.is_connected)
+
+    async def async_disconnect(self) -> None:
+        await self._disconnect_now()
 
     # -------------------------------------------------------------------------
     # Core send path
     # -------------------------------------------------------------------------
-    async def send_command(self, command: bytearray, *, response: bool = True) -> None:
-        """Send a command using a short-lived persistent connection (idle disconnect)."""
+    async def send_command(self, command: bytearray | None, *, response: bool = True) -> None:
+        """Send a command; None opens a connection until explicitly disconnected."""
         async with self._is_connecting:
             # If already connected, reuse it and cancel pending idle disconnect.
             if self._client and self._client.is_connected:
                 self._cancel_idle_disconnect()
-                LOGGER.debug("Client already connected, sending command directly.")
+                LOGGER.debug("Client already connected.")
                 try:
                     await self._ensure_thermostat_notifications(self._client)
-                    LOGGER.debug("Sending command: %s", command.hex())
-                    await asyncio.wait_for(
-                        self._client.write_gatt_char(GIRA_WRITE_CHAR_UUID, command, response=response),
-                        timeout=self._write_timeout_s,
-                    )
+                    if command is None:
+                        self._manual_connection = True
+                    else:
+                        LOGGER.debug("Sending command: %s", command.hex())
+                        await asyncio.wait_for(
+                            self._client.write_gatt_char(GIRA_WRITE_CHAR_UUID, command, response=response),
+                            timeout=self._write_timeout_s,
+                        )
                     self._schedule_idle_disconnect()
                     return
                 except (BleakError, asyncio.TimeoutError) as e:
@@ -392,11 +433,12 @@ class GiraBLEClient:
                         await self._client.disconnect()
                     except Exception:
                         pass
+                    self._handle_disconnect(self._client)
                     self._client = None
                     self._notify_client = None
 
             # Not connected -> connect
-            LOGGER.debug("Attempting to connect to %s (%s) to send command.", self.name, self.address)
+            LOGGER.debug("Attempting to connect to %s (%s).", self.name, self.address)
 
             device = bluetooth.async_ble_device_from_address(self.hass, self.address)
             if not device:
@@ -408,6 +450,7 @@ class GiraBLEClient:
                     BleakClient,
                     device,
                     self.name,
+                    disconnected_callback=self._handle_disconnect,
                     pair=True,
                     timeout=5,
                     max_attempts=3,
@@ -416,12 +459,15 @@ class GiraBLEClient:
                 LOGGER.info("Successfully connected to %s (%s).", self.name, self.address)
 
                 await self._ensure_thermostat_notifications(client)
-                LOGGER.debug("Sending command: %s", command.hex())
-                await asyncio.wait_for(
-                    client.write_gatt_char(GIRA_WRITE_CHAR_UUID, command, response=response),
-                    timeout=self._write_timeout_s,
-                )
-                LOGGER.info("Command sent successfully to %s.", self.name)
+                if command is None:
+                    self._manual_connection = True
+                else:
+                    LOGGER.debug("Sending command: %s", command.hex())
+                    await asyncio.wait_for(
+                        client.write_gatt_char(GIRA_WRITE_CHAR_UUID, command, response=response),
+                        timeout=self._write_timeout_s,
+                    )
+                    LOGGER.info("Command sent successfully to %s.", self.name)
 
                 # Keep link open briefly for rapid successive commands
                 self._schedule_idle_disconnect()
@@ -434,6 +480,8 @@ class GiraBLEClient:
                         await self._client.disconnect()
                 except Exception:
                     pass
+                if self._client is not None:
+                    self._handle_disconnect(self._client)
                 self._client = None
                 self._notify_client = None
                 raise UpdateFailed(f"Failed to connect and send command to {self.name}: {e}") from e

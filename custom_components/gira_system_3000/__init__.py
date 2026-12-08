@@ -3,9 +3,20 @@ from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv, service
 
 from .const import DOMAIN, LOGGER
 from .gira_ble import GiraBLEClient, GiraPassiveBluetoothDataUpdateCoordinator
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    for action in ("ble_connect", "ble_disconnect"):
+        service.async_register_platform_entity_service(
+            hass, DOMAIN, action, entity_domain="climate", schema={}, func=f"async_{action}"
+        )
+    return True
 
 
 def _platforms_for_device_type(device_type: str) -> list[str]:
@@ -13,7 +24,7 @@ def _platforms_for_device_type(device_type: str) -> list[str]:
     if device_type == "shutter":
         return ["cover"]
     if device_type == "thermostat":
-        return ["climate"]
+        return ["climate", "sensor"]
     if device_type == "sensor":
         return ["sensor"]
     # Safe default

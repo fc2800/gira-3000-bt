@@ -1,216 +1,33 @@
-# Gira System 3000 – Bluetooth Low Energy (BLE)
+# Gira 3000 BT – Home Assistant Integration 2.1.0
 
-Reverse-engineering documentation and tooling for **Gira System 3000**
-Bluetooth Low Energy devices.
+Lokale Bluetooth-Steuerung für Gira-System-3000-Jalousien und -Thermostate sowie Empfang von Licht-/Temperatursensoren. Die Integration nutzt den Bluetooth-Stack von Home Assistant mit lokalem Adapter oder ESPHome-Bluetooth-Proxies. MQTT ist für diese Integration nicht erforderlich.
 
-This repository focuses on understanding and documenting the BLE protocol
-used by Gira System 3000 actuators and sensors in order to enable **local,
-cloud-free control** via ESP32 and Home Assistant.
+[Installation und Initialisierung](docs/einrichtung.md) · [Änderungen](CHANGELOG.md) · [Release Notes 2.1.0](docs/release-2.1.0.md) · [Prüfprotokoll](docs/pruefung-2.1.0.md)
 
----
+## Neu in 2.1.0
 
-## Scope and Goals
+Gerät aus dem Bluetooth-Empfang auswählen; der Typ wird automatisch erkannt. Bei Jalousien und Thermostaten den Koppelmodus am Gerät aktivieren und im Dialog bestätigen. Die Einrichtung prüft einen STOP-Befehl beziehungsweise den eingegebenen Sollwert und schließt anschließend die Verbindung. Sensoren bleiben passiv.
 
-- Document BLE advertisement and GATT behavior
-- Identify command and notification formats
-- Enable deterministic control of actuators (e.g. shutters)
-- Support local integrations (ESP32 → MQTT → Home Assistant)
-- Avoid cloud services and vendor lock-in
+## Aktualisieren
 
-This project is **documentation-driven**. Code exists to validate protocol
-findings, not as a consumer product.
+Den vollständigen Ordner `custom_components/gira_system_3000` nach `/config/custom_components/` kopieren und Home Assistant neu starten. Vorhandene Einträge bleiben erhalten. Mindestversion: Home Assistant 2025.12.0. Details einschließlich HACS und Erstinstallation stehen in der [Anleitung](docs/einrichtung.md).
 
----
+## Funktionen
 
-## Supported Devices
+| Gerät | Funktionen |
+| --- | --- |
+| Jalousie/Rollladen | Auf, Ab, Stop, Position und optionale geometrische Positionskorrektur |
+| Thermostat | Solltemperatur, Raumtemperatur, Boost, berechneter Heizbedarf und BLE-Diagnoseaktionen |
+| Licht-/Temperatursensor | Passiver Empfang von Temperatur und Helligkeit |
 
-| Device | Category | Communication | Status |
-|------|---------|--------------|--------|
-| Gira System 3000 Shutter | Actuator | GATT + Notifications | Tested |
-| Gira System 3000 Thermostat | Control / Sensor | GATT + Notifications | Tested |
-| Gira System 3000 Sensors | Sensor | BLE Advertisements | Observed |
+`heating`/`idle` sind aus Soll- und Isttemperatur berechnet, keine bestätigte Relaisstellung. Die kombinierte Version wurde noch nicht an realen Geräten getestet; geprüfte Abläufe stehen im [Prüfprotokoll](docs/pruefung-2.1.0.md).
 
----
+Für Versionshinweise auf GitHub `Watch → Custom → Releases` wählen. Quelle: [GitHub-Abonnements](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-subscriptions-for-activity-on-github/viewing-your-subscriptions).
 
-## Architecture
+Implementierung: [Einrichtung](custom_components/gira_system_3000/config_flow.py), [Bluetooth](custom_components/gira_system_3000/gira_ble.py), [Thermostat](custom_components/gira_system_3000/climate.py), [Jalousie](custom_components/gira_system_3000/cover.py), [Sensoren](custom_components/gira_system_3000/sensor.py). Historische Protokollnotizen: [docs](docs/README.md).
 
-```
-Gira System 3000 Device
-        │
-        │ BLE (Advertisements + GATT)
-        ▼
-ESP32 (ESP-IDF + NimBLE)
-        │
-        │ MQTT
-        ▼
-Home Assistant
-```
+## English
 
-Key properties:
-- Event-driven (no polling)
-- Devices report state autonomously
-- Commands are sent only once per action
+Local Home Assistant integration for Gira System 3000 BLE shutters, thermostats and light/temperature sensors. Uses Home Assistant Bluetooth and compatible ESPHome proxies; no MQTT broker is required. Version 2.1.0 adds guided discovery and an actuator command check during setup. Existing entries are retained. See the [release notes](docs/release-2.1.0.md#english).
 
----
-
-## Repository Structure
-
-```
-.
-├── README.md
-├── docs
-│   └── protocol.md
-├── examples
-│   ├── mqtt_commands
-│   └── esp32
-└── tools
-```
-
----
-
-## Pairing and Security Overview (updated from FLO)
-
-1. Per Handy BLE Scanner MAC Adresse Ermitteln und Interface in HomeAssistant anlegen
-2. Gira Interface in Kupplungsmodus bringen
-3. Per HomeAssistant Ab oder Auf antriggern und warten bis Rollladen fährt
-4. Fertig 🙂
-   
-- Bonding is required for stable operation
-- Encrypted communication is enabled after pairing
-- Incomplete SMP bonding leads to connection or encryption timeouts
-
-Detailed security behavior is documented in `docs/protocol.md`.
-
----
-
-## ESP32 Integration
-
-Recommended setup:
-- ESP32-S3
-- ESP-IDF ≥ 5.x
-- NimBLE BLE stack
-- Runtime control via MQTT commands
-
-Pairing, command execution, and disconnect behavior are all handled
-at runtime and do not require firmware recompilation.
-
----
-
-## Home Assistant Integration
-
-- MQTT-based
-- Fully local
-- State derived from BLE notifications and advertisements
-- No polling, no cloud dependency
-
-This repository does **not** ship a Home Assistant integration.
-It documents the protocol required to build one.
-
----
-
-## Known Limitations
-
-- Devices emit valid sensor frames only every 2–5 minutes
-- Some BLE advertisements are malformed and must be filtered
-- No official documentation exists from the manufacturer
-
----
-
-## Development Status
-
-This project is under active reverse-engineering.
-Protocol details may evolve as new observations are made.
-
----
-
-## Legal Disclaimer
-
-This project is not affiliated with Gira.
-All trademarks and product names are the property of their respective owners.
-
-Reverse-engineering is performed solely for interoperability and research
-purposes.
-
-
-# Bluetooth
-
-•	Uses Home Assistant Bluetooth stack
-
-•	Works with multiple ESPHome Bluetooth proxies
-
-•	Lazy pairing (only when needed
-
-•	Idle disconnect to free BLE slots
-
-•	No BLE connection during setup
-
-# Installation
-1.	Copy the integration folder to:
-/config/custom_components/gira_system_3000/
-2.	Ensure the folder contains at least:
-__init__.py
-manifest.json
-config_flow.py
-gira_ble.py
-cover.py
-climate.py
-sensor.py
-const.py
-(Optional: logo.png, icon.png)
-3.	Restart Home Assistant.
-# Adding Devices
-1.	Settings → Devices & Services
-2.	Add Integration → Gira System 3000
-3.	Select device type:
-o	Shutter
-o	Thermostat
-o	Sensor
-4.	Enter or select the device MAC address
-No BLE connection is attempted during setup.
-This avoids BLE slot exhaustion and allows adding many devices.
-# Pairing Behavior
-•	Devices are not paired during setup
-
-•	Pairing happens automatically on first command
-
-•	Pairing is handled by BlueZ (Home Assistant OS)
-
-•	Sensors never pair (passive only)
-
-This design is essential for scalable BLE setups.
-
-# Bluetooth Proxies
-•	Multiple ESPHome Bluetooth proxies supported
-
-•	Home Assistant automatically selects the best proxy (RSSI-based)
-
-•	Reduce proxy overlap for best reliability
-
-# Practical limits
-•	BLE GATT connections are limited (≈3 per proxy)
-
-•	Passive sensors scale without limits
-
-•	Idle disconnect frees slots automatically
-
-# Configuration Files Overview
-File	Purpose
-
-config_flow.py	Device setup (no BLE connect)
-
-gira_ble.py	BLE protocol handling
-
-cover.py	Shutter entity
-
-climate.py	Thermostat entity
-
-sensor.py	Sensor entities
-
-const.py	All protocol constants
-
-# Known Limitations
-•	BLE connection slots are hardware-limited
-
-•	Thermostat step commands are unreliable on GIRA devices
-
-•	Integration logo may not appear for custom integrations
+Independent project; not affiliated with Gira. [MIT license](LICENSE.txt).

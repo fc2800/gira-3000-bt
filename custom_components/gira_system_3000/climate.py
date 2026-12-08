@@ -10,6 +10,7 @@ from typing import Any
 from homeassistant.components.climate import ClimateEntity
 from homeassistant.components.climate.const import (
     ClimateEntityFeature,
+    HVACAction,
     HVACMode,
     PRESET_BOOST,
     PRESET_NONE,
@@ -145,6 +146,14 @@ class GiraThermostat(CoordinatorEntity[GiraPassiveBluetoothDataUpdateCoordinator
         self._consume_boost_report()
         self.async_write_ha_state()
 
+    async def async_ble_connect(self) -> None:
+        await self._client.send_command(None)
+        self.async_write_ha_state()
+
+    async def async_ble_disconnect(self) -> None:
+        await self._client.async_disconnect()
+        self.async_write_ha_state()
+
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Use the device's Quick-Heat timer independently of HVAC mode."""
         if preset_mode not in self._attr_preset_modes:
@@ -197,20 +206,21 @@ class GiraThermostat(CoordinatorEntity[GiraPassiveBluetoothDataUpdateCoordinator
         return self.coordinator.data.get("target_temperature")
 
     @property
-    def extra_state_attributes(self) -> dict[str, str | None]:
-        """Expose the temperature comparison separately from actual activity.
-
-        BLE currently provides temperatures but no relay/valve feedback. Leave
-        hvac_action unset rather than report this estimate as device activity.
-        """
+    def hvac_action(self) -> HVACAction | None:
+        """Estimate heating demand from current and target temperature."""
         cur = self.current_temperature
         tgt = self.target_temperature
         if cur is None or tgt is None:
-            demand = None
-        else:
-            demand = "heating" if cur < (tgt - 0.2) else "idle"
+            return None
+        return HVACAction.HEATING if tgt > cur else HVACAction.IDLE
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | bool | None]:
+        """Identify the calculated heating demand and connection state."""
         return {
-            "estimated_heating_demand": demand,
+            "ble_connected": self._client.connected,
+            "hvac_action_source": "estimated",
+            "estimated_heating_demand": self.hvac_action,
             "boost_status_source": self._boost_status_source,
             "boost_ends_at": self._boost_ends_at,
         }

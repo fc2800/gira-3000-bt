@@ -1,11 +1,13 @@
-"""Sensor platform for Gira System 3000 BT (read-only sensor devices)."""
+"""Sensor platform for Gira System 3000 BT sensors and thermostats."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -23,16 +25,20 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up read-only Gira sensors."""
+    """Set up the sensors supported by this Gira device type."""
     data = hass.data[DOMAIN][entry.entry_id]
     runtime = _Runtime(coordinator=data["coordinator"])
+    device_type = data.get("device_type", entry.data.get("device_type", "sensor"))
 
-    async_add_entities(
-        [
-            GiraTemperatureSensor(runtime, entry),
-            GiraBrightnessSensor(runtime, entry),
-        ]
-    )
+    if device_type == "thermostat":
+        async_add_entities([GiraThermostatTemperatureSensor(runtime, entry)])
+    elif device_type == "sensor":
+        async_add_entities(
+            [
+                GiraTemperatureSensor(runtime, entry),
+                GiraBrightnessSensor(runtime, entry),
+            ]
+        )
 
 
 class _Base(CoordinatorEntity[GiraPassiveBluetoothDataUpdateCoordinator], SensorEntity):
@@ -80,3 +86,31 @@ class GiraBrightnessSensor(_Base):
         if not self.coordinator.data:
             return None
         return self.coordinator.data.get("sensor_brightness")
+
+
+class GiraThermostatTemperatureSensor(_Base):
+    """Expose the thermostat's received room temperature on its existing device."""
+
+    _attr_name = "Raumtemperatur"
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, runtime: _Runtime, entry: ConfigEntry) -> None:
+        super().__init__(runtime, entry)
+        device_id = entry.unique_id or entry.entry_id
+        self._attr_unique_id = f"{device_id}_room_temperature"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, device_id)},
+            name=entry.data.get("name", "Gira Thermostat"),
+            manufacturer="Gira",
+            model="System 3000 BT Thermostat",
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        """Read the same value as climate.current_temperature without polling."""
+        if not self.coordinator.data:
+            return None
+        return self.coordinator.data.get("current_temperature")

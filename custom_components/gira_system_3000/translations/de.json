@@ -20,5 +20,47 @@
       "not_a_shutter": "Diese Einstellung gilt nur für Rollläden."
     },
     "flow_title": "{name} – Positionskorrektur"
+  },
+  "config": {
+    "flow_title": "{name} ({address})",
+    "step": {
+      "user": {
+        "title": "Gira-Gerät auswählen",
+        "description": "Ein empfangenes, noch nicht eingerichtetes Gerät auswählen. Der Gerätetyp wird aus dem Bluetooth-Telegramm erkannt.",
+        "data": {
+          "address": "Empfangenes Gerät"
+        }
+      },
+      "scan": {
+        "title": "Kein neues Gira-Gerät empfangen",
+        "description": "Gerät in Bluetooth-Reichweite bringen und bei Aktoren den Koppelmodus aktivieren. Dann erneut bestätigen, um die Liste zu aktualisieren. Sensoren senden teilweise erst nach mehreren Minuten."
+      },
+      "identify": {
+        "title": "Gira-Gerät erkennen",
+        "description": "Adresse: {address}\n\nNoch kein vollständiges unterstütztes Telegramm empfangen. Gerät bedienen oder den nächsten Broadcast abwarten. Bestätigen prüft den Empfang bis zu 20 Sekunden. Dabei wird weder gekoppelt noch ein Befehl gesendet."
+      },
+      "confirm": {
+        "title": "Gira-Gerät einrichten",
+        "description": "Erkannt: {device_type}\nAdresse: {address}\n\nBei einem Aktor jetzt den Koppelmodus direkt am Gerät aktivieren und unten bestätigen. Das Koppelfenster ist kurz. Eine Jalousie erhält STOP (beendet eine laufende Fahrt); ein Thermostat erhält die unten eingegebene Solltemperatur. Zum Beibehalten den bisherigen Sollwert eingeben. Erst nach erfolgreichem Bluetooth-Befehl wird das Gerät angelegt.\n\nEin Licht-/Temperatursensor wird ohne Kopplung und ohne Befehl passiv aufgenommen.",
+        "data": {
+          "name": "Gerätename",
+          "pairing_mode": "Koppelmodus am Gerät ist aktiviert",
+          "target_temperature": "Zu sendende Solltemperatur (°C)"
+        }
+      }
+    },
+    "error": {
+      "device_not_found": "Das ausgewählte Gerät wird nicht mehr empfangen. Liste aktualisieren.",
+      "not_identified": "Kein vollständiges unterstütztes Telegramm empfangen. Nächsten Broadcast abwarten und erneut prüfen.",
+      "activate_pairing": "Koppelmodus am Gerät aktivieren und das Kontrollkästchen bestätigen.",
+      "cannot_connect": "Kein verbindungsfähiger Bluetooth-Empfangsweg zum Gerät. Adapter oder aktiven Proxy prüfen. Reagiert das Gerät nicht, aus- und einschalten und danach den Koppelmodus erneut aktivieren.",
+      "pairing_not_supported": "Dieser Bluetooth-Adapter oder Proxy unterstützt die angeforderte Kopplung nicht.",
+      "pairing_failed": "Kopplung oder Befehl fehlgeschlagen. Verbindung der Gira-App schließen, Koppelmodus am Gerät erneut aktivieren und wiederholen."
+    },
+    "abort": {
+      "already_configured": "Diese MAC-Adresse ist bereits eingerichtet.",
+      "already_in_progress": "Die Einrichtung dieses Geräts läuft bereits.",
+      "not_supported": "Der Broadcast stammt nicht von einem unterstützten Gira-Hersteller."
+    }
   }
 }

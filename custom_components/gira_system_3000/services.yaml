@@ -1,0 +1,15 @@
+ble_connect:
+  name: BLE verbinden
+  description: Verbindet das Thermostat und abonniert Rückmeldungen bis zum Trennen.
+  target:
+    entity:
+      integration: gira_system_3000
+      domain: climate
+
+ble_disconnect:
+  name: BLE trennen
+  description: Beendet die BLE-Verbindung zum Thermostat.
+  target:
+    entity:
+      integration: gira_system_3000
+      domain: climate

@@ -20,5 +20,47 @@
       "not_a_shutter": "This setting is only available for shutters."
     },
     "flow_title": "{name} – Position correction"
+  },
+  "config": {
+    "flow_title": "{name} ({address})",
+    "step": {
+      "user": {
+        "title": "Select a Gira device",
+        "description": "Select a detected device that has not been configured yet. Its type is identified from the Bluetooth telegram.",
+        "data": {
+          "address": "Detected device"
+        }
+      },
+      "scan": {
+        "title": "No new Gira device detected",
+        "description": "Bring the device within Bluetooth range and activate pairing on the actuator. Then submit again to refresh the list. Sensors may take several minutes to broadcast."
+      },
+      "identify": {
+        "title": "Identify Gira device",
+        "description": "Address: {address}\n\nNo complete supported telegram has been received yet. Operate the device or wait for its next broadcast. Submit to listen for up to 20 seconds. No pairing or command is started."
+      },
+      "confirm": {
+        "title": "Set up Gira device",
+        "description": "Detected: {device_type}\nAddress: {address}\n\nFor an actuator, activate pairing on the device now and confirm below. The pairing window is short. A shutter receives STOP (stops any movement); a thermostat receives the target temperature entered below. Enter its existing setpoint to keep that setting. The device is added after the Bluetooth command succeeds.\n\nA light/temperature sensor is added passively without pairing or commands.",
+        "data": {
+          "name": "Device name",
+          "pairing_mode": "Pairing mode is active on the device",
+          "target_temperature": "Target temperature to send (°C)"
+        }
+      }
+    },
+    "error": {
+      "device_not_found": "The selected device is no longer detected. Refresh the list.",
+      "not_identified": "No complete supported telegram received. Wait for the next broadcast and try again.",
+      "activate_pairing": "Activate pairing on the device and confirm the checkbox before continuing.",
+      "cannot_connect": "No connectable Bluetooth path to the device. Check the adapter or active proxy. If the device is unresponsive, switch it off and on, then activate pairing again.",
+      "pairing_not_supported": "This Bluetooth adapter or proxy does not support the requested pairing operation.",
+      "pairing_failed": "Pairing or the command failed. Close the Gira app connection, activate pairing again on the device and retry."
+    },
+    "abort": {
+      "already_configured": "This MAC address is already configured.",
+      "already_in_progress": "Setup is already in progress for this device.",
+      "not_supported": "The advertisement is not from a supported Gira manufacturer."
+    }
   }
 }
